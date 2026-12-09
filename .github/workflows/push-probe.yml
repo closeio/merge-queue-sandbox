@@ -1,0 +1,16 @@
+# Records whether GitHub sends a push event for a merge queue branch. ci.yml
+# ignores these pushes, so without this workflow the answer is not visible.
+name: Push probe
+
+on:
+  push:
+    branches: ['gh-readonly-queue/**']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "push event on ${{ github.ref_name }} at ${{ github.sha }}" | tee -a "$GITHUB_STEP_SUMMARY"

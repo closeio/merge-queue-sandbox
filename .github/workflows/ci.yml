@@ -1,0 +1,122 @@
+# Fake CI for testing GitHub's merge queue. Each job sleeps, then runs
+# scripts/fake_check.sh, which passes or fails based on files in weights/ and
+# fail/. The deploy job only echoes.
+name: CI
+
+on:
+  push:
+    # The queue runs CI through merge_group. A push run on the same queue
+    # branch would share its concurrency group and cancel one of the two.
+    # push-probe.yml records whether GitHub sends that push at all.
+    branches-ignore: ['gh-readonly-queue/**']
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+concurrency:
+  # Every master push gets its own group, so no master run cancels another.
+  group: build-${{ github.ref }}-${{ github.ref_name == 'master' && github.sha || '' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      run_kind: ${{ steps.run_kind.outputs.run_kind }}
+    steps:
+      - name: Compute run kind
+        id: run_kind
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          if [[ "$EVENT_NAME" == merge_group || "$REF_NAME" == gh-readonly-queue/* ]]; then
+            run_kind=queue
+          elif [[ "$REF_NAME" == master ]]; then
+            run_kind=master
+          else
+            run_kind=pr
+          fi
+          {
+            echo "### Run kind: \`$run_kind\`"
+            echo
+            echo "- event: \`$EVENT_NAME\`"
+            echo "- ref: \`$REF_NAME\`"
+            echo "- sha: \`$HEAD_SHA\`"
+            if [[ "$run_kind" == queue ]]; then
+              echo "- merge group base sha: \`$MERGE_GROUP_BASE_SHA\`"
+              echo "- merge group head sha: \`$MERGE_GROUP_HEAD_SHA\`"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "run_kind=$run_kind" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - run: scripts/fake_check.sh build 10
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/fake_check.sh lint 20
+
+  unit-tests:
+    name: unit-tests
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/fake_check.sh unit-tests 90
+
+  integration-tests:
+    name: integration-tests
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/fake_check.sh integration-tests 40
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/fake_check.sh e2e 60
+
+  # When a job fails, the jobs that need it are skipped, and GitHub counts a
+  # skipped check as a pass. So this job needs every job and accepts only
+  # success or skipped.
+  required_status_checks:
+    name: required_status_checks
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [build, lint, unit-tests, integration-tests, e2e]
+    steps:
+      - name: Verify every required job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for result in $RESULTS; do
+            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
+              echo "::error::one or more required jobs did not succeed ($RESULTS)"
+              exit 1
+            fi
+          done
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [build, lint, unit-tests, integration-tests, e2e]
+    if: github.event_name == 'push' && github.ref_name == 'master'
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - run: echo "Would deploy master at ${{ github.sha }}." | tee -a "$GITHUB_STEP_SUMMARY"

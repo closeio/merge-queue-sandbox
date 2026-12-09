@@ -1,0 +1,43 @@
+# merge-queue-sandbox
+
+A sandbox for testing GitHub's merge queue with fake CI.
+
+## Fake CI
+
+`.github/workflows/ci.yml` has five required checks: `lint`, `unit-tests`,
+`integration-tests`, `e2e`, and `required_status_checks` (the aggregate).
+Each job sleeps, then runs `scripts/fake_check.sh`, which fails the job when:
+
+- a group of files under `weights/` sums to more than 10. A group is one
+  subdirectory of `weights/`, or the files directly in `weights/`. Each file
+  holds one whole number.
+- `fail/<job name>` exists, as a file or a directory.
+
+Each PR adds its own new file, so PRs never have a git conflict. Two PRs can
+still break each other once they are combined. That is what the queue must
+catch.
+
+`.github/workflows/push-probe.yml` runs on a push to a `gh-readonly-queue/`
+branch. It shows if GitHub sends that push event.
+
+## Test PRs
+
+```sh
+scripts/open_prs.sh --dry-run   # show what would be opened
+scripts/open_prs.sh             # 12 clean, 3 pairs, 2 fails = 20 PRs
+```
+
+- clean: weight 0. Passes alone and in any group.
+- pair: two PRs of weight 6 in the same group. Each passes alone. Together
+  they sum to 12 and every job fails.
+- fail: adds `fail/<job>/...`. That job fails alone and in any group.
+
+## Rulesets
+
+```sh
+scripts/apply_ruleset.sh rulesets/master.json        # required checks
+scripts/apply_ruleset.sh rulesets/merge-queue.json   # merge queue
+```
+
+The merge queue rule is in its own ruleset, so it can be turned off without
+losing the required checks.
