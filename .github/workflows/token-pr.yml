@@ -1,0 +1,32 @@
+# Open a PR with GITHUB_TOKEN. GitHub starts no workflow run for a push or PR
+# that GITHUB_TOKEN makes, so the PR shows whether such a PR can enter the
+# queue without CI on its own branch.
+name: Open a PR with GITHUB_TOKEN
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  open-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="token-pr/${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          mkdir -p "weights/token-pr-${GITHUB_RUN_ID}"
+          echo 0 > "weights/token-pr-${GITHUB_RUN_ID}/1"
+          git add weights
+          git commit -m "Add a clean weight from GITHUB_TOKEN"
+          git push origin "$branch"
+          gh pr create --base master --head "$branch" \
+            --title "Token PR ${GITHUB_RUN_ID}" \
+            --body "Opened by GITHUB_TOKEN in run ${GITHUB_RUN_ID}."

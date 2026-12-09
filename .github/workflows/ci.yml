@@ -154,6 +154,8 @@ jobs:
     name: required_status_checks
     runs-on: ubuntu-latest
     if: always()
+    # CI time plus the freeze wait.
+    timeout-minutes: 60
     needs: [build, lint, unit-tests, integration-tests, e2e]
     steps:
       - name: Verify every required job succeeded
@@ -167,6 +169,25 @@ jobs:
               exit 1
             fi
           done
+      # Runs last, after every job has passed, so a freeze that starts during
+      # CI still stops the merge. See scripts/freeze_gate.sh.
+      - uses: actions/checkout@v4
+        if: github.event_name == 'merge_group'
+      - name: Hold the merge during a merge freeze
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.sha }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          WAIT_MINUTES: ${{ vars.MERGE_FREEZE_WAIT_MINUTES || '45' }}
+          POLL_SECONDS: '15'
+        run: |
+          # The queue branch is gh-readonly-queue/<base>/pr-<number>-<sha>.
+          pr="${HEAD_REF##*/pr-}"
+          export QUEUE_PR_NUMBER="${pr%%-*}"
+          scripts/freeze_gate.sh queue "${BASE_REF#refs/heads/}"
 
   deploy:
     runs-on: ubuntu-latest
