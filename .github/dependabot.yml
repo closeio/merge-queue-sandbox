@@ -1,0 +1,8 @@
+# Dependabot opens PRs for newer action versions. The queue test uses these
+# PRs to see if a Dependabot PR can merge through the queue.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
