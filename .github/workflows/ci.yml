@@ -56,6 +56,8 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "run_kind=$run_kind" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - run: scripts/fake_check.sh build 10
 
   lint:
@@ -64,6 +66,8 @@ jobs:
     needs: [build]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - run: scripts/fake_check.sh lint 20
 
   unit-tests:
@@ -72,6 +76,8 @@ jobs:
     needs: [build]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - run: scripts/fake_check.sh unit-tests 90
 
   integration-tests:
@@ -80,6 +86,8 @@ jobs:
     needs: [build]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - run: scripts/fake_check.sh integration-tests 40
 
   e2e:
@@ -88,6 +96,8 @@ jobs:
     needs: [build]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - run: scripts/fake_check.sh e2e 60
 
   # When a job fails, the jobs that need it are skipped, and GitHub counts a

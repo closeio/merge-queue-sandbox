@@ -14,6 +14,9 @@ Each job sleeps, then runs `scripts/fake_check.sh`, which fails the job when:
   weights, so a failed group is found late, while the entries behind it are
   still running.
 - `fail/<job name>` exists, as a file or a directory.
+- the run is a `merge_group` run and the queue commit itself adds a file under
+  `flaky/<job name>/`. That is true only at the flaky PR's own place in the
+  queue, so the PR passes inside a later entry's group.
 
 Each PR adds its own new file, so PRs never have a git conflict. Two PRs can
 still break each other once they are combined. That is what the queue must
@@ -33,6 +36,9 @@ scripts/open_prs.sh             # 12 clean, 3 pairs, 2 fails = 20 PRs
 - pair: two PRs of weight 6 in the same group. Each passes alone. Together
   they sum to 12 and `unit-tests` fails.
 - fail: adds `fail/<job>/...`. That job fails alone and in any group.
+- flaky (`--flaky N`, off by default): adds `flaky/integration-tests/...`.
+  Passes alone. In the queue it fails at its own place and passes inside a
+  later entry's group.
 
 ## Rulesets
 

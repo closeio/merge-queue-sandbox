@@ -7,6 +7,10 @@
 #     directly in weights/. Only the slowest job checks weights, so a failed
 #     group is found late, while the entries behind it are still running.
 #   - fail/<job name> exists (a file, or a directory with files in it).
+#   - the run is a merge_group run and the queue commit itself adds a file
+#     under flaky/<job name>/. That is true only at the flaky PR's own place
+#     in the queue. A later entry has the file too, but its commit does not
+#     add it, so it passes. Needs a checkout with fetch-depth 2.
 #
 # Usage: scripts/fake_check.sh <job name> <base sleep seconds>
 set -euo pipefail
@@ -24,6 +28,12 @@ status=0
 
 if [[ -e "fail/$job" ]]; then
   echo "::error::fail/$job exists, so $job fails."
+  status=1
+fi
+
+if [[ "${GITHUB_EVENT_NAME:-}" == merge_group ]] \
+  && git diff --name-only --diff-filter=A HEAD^ HEAD -- "flaky/$job/" | grep -q .; then
+  echo "::error::this queue commit adds flaky/$job/, so $job fails here."
   status=1
 fi
 
