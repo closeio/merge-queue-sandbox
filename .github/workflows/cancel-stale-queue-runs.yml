@@ -1,0 +1,28 @@
+# GitHub does not cancel a queue run when the queue drops its entry. The queue
+# deletes the entry's branch instead, and builds again on a new branch. This
+# workflow cancels every unfinished run on a queue branch when the branch is
+# deleted. A merged entry's run is already done, so it is not touched.
+name: Cancel stale queue runs
+
+on:
+  delete:
+
+permissions:
+  actions: write
+
+jobs:
+  cancel:
+    if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'gh-readonly-queue/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.event.ref }}
+    steps:
+      - name: Cancel unfinished runs on the deleted queue branch
+        run: |
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=merge_group&branch=$BRANCH" \
+            --jq '.workflow_runs[] | select(.status != "completed") | .id')
+          for id in $ids; do
+            echo "$(date -u +%T) $BRANCH was deleted. Cancel run $id." | tee -a "$GITHUB_STEP_SUMMARY"
+            gh run cancel "$id" -R "$GITHUB_REPOSITORY"
+          done
