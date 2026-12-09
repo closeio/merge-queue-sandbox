@@ -100,50 +100,6 @@ jobs:
           fetch-depth: 2
       - run: scripts/fake_check.sh e2e 60
 
-  # GitHub does not cancel a queue run when the queue drops its entry. The
-  # queue deletes the entry's branch instead, and builds again on a new branch.
-  # This job polls the branch and cancels the whole run when the branch is gone
-  # or points at another commit. It is not a required check.
-  watchdog:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'merge_group'
-    timeout-minutes: 30
-    permissions:
-      actions: write
-      contents: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Cancel this run if the queue drops the entry
-        run: |
-          while :; do
-            open_jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
-              --jq '[.jobs[] | select(.name != "watchdog" and .status != "completed")] | length')
-            if [[ "$open_jobs" == 0 ]]; then
-              echo "All other jobs are done."
-              exit 0
-            fi
-            if ref_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha 2>err.txt); then
-              if [[ "$ref_sha" != "$GITHUB_SHA" ]]; then
-                reason="branch moved to $ref_sha"
-              else
-                reason=''
-              fi
-            elif grep -q 'HTTP 404' err.txt; then
-              reason='branch deleted'
-            else
-              # A failed API call is not proof that the entry is gone.
-              cat err.txt
-              reason=''
-            fi
-            if [[ -n "$reason" ]]; then
-              echo "$(date -u +%T) $GITHUB_REF_NAME: $reason. Cancel run $GITHUB_RUN_ID." | tee -a "$GITHUB_STEP_SUMMARY"
-              gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
-              exit 0
-            fi
-            sleep 10
-          done
-
   # When a job fails, the jobs that need it are skipped, and GitHub counts a
   # skipped check as a pass. So this job needs every job and accepts only
   # success or skipped.
