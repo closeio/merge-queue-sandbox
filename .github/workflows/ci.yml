@@ -149,11 +149,13 @@ jobs:
 
   # When a job fails, the jobs that need it are skipped, and GitHub counts a
   # skipped check as a pass. So this job needs every job and accepts only
-  # success or skipped.
+  # success or skipped. It uses !cancelled(), not always(): GitHub does not
+  # cancel a job with always(), so a cancelled queue run would keep its
+  # runner in the freeze gate until the wait ends.
   required_status_checks:
     name: required_status_checks
     runs-on: ubuntu-latest
-    if: always()
+    if: ${{ !cancelled() }}
     # CI time plus the freeze wait.
     timeout-minutes: 60
     needs: [build, lint, unit-tests, integration-tests, e2e]
