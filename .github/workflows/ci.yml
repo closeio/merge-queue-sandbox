@@ -59,7 +59,7 @@ jobs:
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "run_kind=$run_kind" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - name: Stop if an entry ahead already failed
@@ -83,7 +83,7 @@ jobs:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - run: scripts/fake_check.sh lint 20
@@ -101,7 +101,7 @@ jobs:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - run: scripts/fake_check.sh unit-tests 90
@@ -119,7 +119,7 @@ jobs:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - run: scripts/fake_check.sh integration-tests 40
@@ -137,7 +137,7 @@ jobs:
       actions: write
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - run: scripts/fake_check.sh e2e 60
@@ -171,7 +171,7 @@ jobs:
           done
       # Runs last, after every job has passed, so a freeze that starts during
       # CI still stops the merge. See scripts/freeze_gate.sh.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: github.event_name == 'merge_group'
       - name: Hold the merge during a merge freeze
         if: github.event_name == 'merge_group'
