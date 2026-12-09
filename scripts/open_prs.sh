@@ -6,7 +6,7 @@
 #
 #   clean   weights/<run>-clean/<n> = 0. Passes alone and with anything.
 #   pair    weights/<run>-pair<k>/a = 6 and .../b = 6. Each passes alone
-#           (6 <= 10), but the two together sum to 12 and fail every job.
+#           (6 <= 10), but the two together sum to 12 and fail unit-tests.
 #   fail    fail/<job>/<run>-<n>. Fails that one job (and
 #           required_status_checks) whatever it is merged with.
 #
@@ -72,7 +72,7 @@ for (( k = 1; k <= pairs; k++ )); do
   for side in a b; do
     open_pr "pair$k-$side" "weights/$run_id-pair$k/$side" 6 \
       "[$run_id] pair $k$side (weight 6)" \
-      "passes alone. Fails every job when combined with pair $k's other PR."
+      "passes alone. Fails unit-tests when combined with pair $k's other PR."
   done
 done
 

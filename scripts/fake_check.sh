@@ -2,8 +2,10 @@
 # Pretend to be a CI job: sleep, then pass or fail based on files in the repo.
 #
 # A job fails when:
-#   - any group of files under weights/ sums to more than 10. A group is one
-#     subdirectory of weights/, or the files directly in weights/.
+#   - the job is unit-tests and any group of files under weights/ sums to
+#     more than 10. A group is one subdirectory of weights/, or the files
+#     directly in weights/. Only the slowest job checks weights, so a failed
+#     group is found late, while the entries behind it are still running.
 #   - fail/<job name> exists (a file, or a directory with files in it).
 #
 # Usage: scripts/fake_check.sh <job name> <base sleep seconds>
@@ -27,7 +29,7 @@ fi
 
 declare -A sums=()
 declare -A names=()
-if [[ -d weights ]]; then
+if [[ "$job" == unit-tests && -d weights ]]; then
   while IFS= read -r -d '' f; do
     value="$(tr -d '[:space:]' < "$f")"
     rel="${f#weights/}"

@@ -8,9 +8,11 @@ A sandbox for testing GitHub's merge queue with fake CI.
 `integration-tests`, `e2e`, and `required_status_checks` (the aggregate).
 Each job sleeps, then runs `scripts/fake_check.sh`, which fails the job when:
 
-- a group of files under `weights/` sums to more than 10. A group is one
-  subdirectory of `weights/`, or the files directly in `weights/`. Each file
-  holds one whole number.
+- the job is `unit-tests` and a group of files under `weights/` sums to more
+  than 10. A group is one subdirectory of `weights/`, or the files directly in
+  `weights/`. Each file holds one whole number. Only the slowest job checks
+  weights, so a failed group is found late, while the entries behind it are
+  still running.
 - `fail/<job name>` exists, as a file or a directory.
 
 Each PR adds its own new file, so PRs never have a git conflict. Two PRs can
@@ -29,7 +31,7 @@ scripts/open_prs.sh             # 12 clean, 3 pairs, 2 fails = 20 PRs
 
 - clean: weight 0. Passes alone and in any group.
 - pair: two PRs of weight 6 in the same group. Each passes alone. Together
-  they sum to 12 and every job fails.
+  they sum to 12 and `unit-tests` fails.
 - fail: adds `fail/<job>/...`. That job fails alone and in any group.
 
 ## Rulesets
