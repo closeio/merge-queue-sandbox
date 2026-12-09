@@ -1,6 +1,9 @@
 {
   "master": {
-    "frozen": false,
+    "frozen": true,
+    "note": "test 18d",
+    "frozen_by": "benthuffine",
+    "frozen_at": "2026-12-09T23:29:38Z",
     "unblocked_prs": []
   }
 }
