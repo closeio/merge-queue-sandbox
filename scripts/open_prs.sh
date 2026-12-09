@@ -9,10 +9,13 @@
 #           (6 <= 10), but the two together sum to 12 and fail unit-tests.
 #   fail    fail/<job>/<run>-<n>. Fails that one job (and
 #           required_status_checks) whatever it is merged with.
+#   flaky   flaky/integration-tests/<run>-<n>. Passes alone. In the queue it
+#           fails at its own place and passes inside a later entry's group.
+#           Off by default.
 #
 # Defaults give 20 PRs: 12 clean, 3 pairs (6 PRs) and 2 fails.
 #
-# Usage: scripts/open_prs.sh [--clean N] [--pairs N] [--fails N]
+# Usage: scripts/open_prs.sh [--clean N] [--pairs N] [--fails N] [--flaky N]
 #                            [--dry-run]
 # Needs gh, signed in with push access. Uses the REST API only, so no local
 # checkout is touched.
@@ -23,6 +26,7 @@ base="${BASE:-master}"
 clean=12
 pairs=3
 fails=2
+flaky=0
 dry_run=0
 
 while (( $# )); do
@@ -30,6 +34,7 @@ while (( $# )); do
     --clean) clean="$2"; shift 2 ;;
     --pairs) pairs="$2"; shift 2 ;;
     --fails) fails="$2"; shift 2 ;;
+    --flaky) flaky="$2"; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -81,6 +86,12 @@ for (( i = 1; i <= fails; i++ )); do
   open_pr "fail-$i" "fail/$job/$run_id-$i" 1 \
     "[$run_id] fail $job" \
     "$job and required_status_checks fail, alone or in any group."
+done
+
+for (( i = 1; i <= flaky; i++ )); do
+  open_pr "flaky-$i" "flaky/integration-tests/$run_id-$i" 1 \
+    "[$run_id] flaky $i" \
+    "passes alone. Fails at its own place in the queue, passes in a later group."
 done
 
 if (( dry_run )); then
