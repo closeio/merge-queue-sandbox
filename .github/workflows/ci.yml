@@ -171,6 +171,26 @@ jobs:
               exit 1
             fi
           done
+      # Only the people in QUEUE_ALLOWED_ACTORS can merge through the queue.
+      # The actor of a merge_group run is the person who added the PR to the
+      # queue. If the variable is unset, the check is off. A test can set
+      # QUEUE_ACTOR_CHECK_DELAY_SECONDS to hold the check open.
+      - name: Allow only listed people to merge
+        if: github.event_name == 'merge_group' && vars.QUEUE_ALLOWED_ACTORS != ''
+        env:
+          ACTOR: ${{ github.actor }}
+          ALLOWED: ${{ vars.QUEUE_ALLOWED_ACTORS }}
+          DELAY_SECONDS: ${{ vars.QUEUE_ACTOR_CHECK_DELAY_SECONDS || '0' }}
+        run: |
+          sleep "$DELAY_SECONDS"
+          for name in $ALLOWED; do
+            if [[ "$name" == "$ACTOR" ]]; then
+              echo "$ACTOR can merge."
+              exit 0
+            fi
+          done
+          echo "::error::$ACTOR is not allowed to merge through the queue"
+          exit 1
       # Runs last, after every job has passed, so a freeze that starts during
       # CI still stops the merge. See scripts/freeze_gate.sh.
       - uses: actions/checkout@v7
