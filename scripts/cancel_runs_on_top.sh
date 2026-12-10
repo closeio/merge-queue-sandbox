@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run when a job fails in a merge_group run. Cancel every unfinished
-# merge_group run whose commit is built on top of this one, then cancel this
-# run.
+# merge_group run whose commit is built on top of this one. This run is not
+# cancelled, so the failed job keeps its failure status for the PR author.
 #
 # With the ALLGREEN grouping strategy, a failed entry leaves the queue and
 # GitHub builds every entry behind it again on a new base. So the runs on top
@@ -34,6 +34,3 @@ while read -r id sha; do
   fi
 done <<< "$runs"
 
-echo "$(date -u +%T) Cancel this run ($GITHUB_RUN_ID)." | tee -a "$GITHUB_STEP_SUMMARY"
-# A second failed job in this run gets here too, after the first cancel.
-gh run cancel "$GITHUB_RUN_ID" -R "$repo" || true
