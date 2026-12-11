@@ -39,6 +39,9 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          SENDER: ${{ github.event.sender.login }}
         run: |
           if [[ "$EVENT_NAME" == merge_group || "$REF_NAME" == gh-readonly-queue/* ]]; then
             run_kind=queue
@@ -53,6 +56,9 @@ jobs:
             echo "- event: \`$EVENT_NAME\`"
             echo "- ref: \`$REF_NAME\`"
             echo "- sha: \`$HEAD_SHA\`"
+            echo "- actor: \`$ACTOR\`"
+            echo "- triggering actor: \`$TRIGGERING_ACTOR\`"
+            echo "- event sender: \`$SENDER\`"
             if [[ "$run_kind" == queue ]]; then
               echo "- merge group base sha: \`$MERGE_GROUP_BASE_SHA\`"
               echo "- merge group head sha: \`$MERGE_GROUP_HEAD_SHA\`"
