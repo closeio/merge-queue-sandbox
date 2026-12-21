@@ -31,10 +31,11 @@ queue() {
     "$gate" queue
 }
 bot='github-merge-queue[bot]'
-# <actor> <pushed at> <commit PR> [mode, default log]
+# <actor> <push time in the activity, empty for none> <commit PR>
+# [mode, default log] [repository.pushed_at, default empty]
 deploy() {
-  env HEAD_SHA=abc ACTOR="$1" PUSHED_AT="$2" COMMIT_PR="$3" \
-    DEPLOY_GUARD_MODE="${4:-log}" "$gate" deploy
+  env HEAD_SHA=abc ACTOR="$1" PUSH_TIME="$2" COMMIT_PR="$3" \
+    DEPLOY_GUARD_MODE="${4:-log}" PUSHED_AT="${5:-}" "$gate" deploy
 }
 logged() {  # <name> <text the last check must print>
   if ! grep -qF "$2" "$tmp/log"; then
@@ -60,7 +61,10 @@ for mode in log enforce; do
   logged "deploy ($mode): person's push" "deploy. Reason: master is frozen, but alice pushed abc, not the merge queue"
   check "deploy ($mode): queue merge before the freeze start deploys" 0 true deploy "$bot" "$before" 8 "$mode"
   logged "deploy ($mode): queue merge before" "before the freeze started at $frozen_at"
-  check "deploy ($mode): queue merge before the freeze start, epoch time, deploys" 0 true deploy "$bot" "$(jq -rn --arg t "$before" '$t | fromdateiso8601')" 8 "$mode"
+  check "deploy ($mode): queue merge before the freeze start, pushed_at after it, deploys" 0 true deploy "$bot" "$before" 8 "$mode" "$after"
+  logged "deploy ($mode): activity wins" "has the push of abc at $before (repository.pushed_at: $after)"
+  check "deploy ($mode): not in the activity, pushed_at before the freeze start, epoch time, deploys" 0 true deploy "$bot" "" 8 "$mode" "$(jq -rn --arg t "$before" '$t | fromdateiso8601')"
+  logged "deploy ($mode): pushed_at fallback" "Using repository.pushed_at ($before)"
   check "deploy ($mode): unblocked PR merged by the queue after the freeze start deploys" 0 true deploy "$bot" "$after" 7 "$mode"
   logged "deploy ($mode): unblocked PR" "abc is from unblocked PR #7"
 done
@@ -71,9 +75,11 @@ logged "deploy (log): no PR" "would skip"
 check "deploy (enforce): queue merge after the freeze start skips" 0 false deploy "$bot" "$after" 8 enforce
 logged "deploy (enforce): queue merge after" "Would post to Slack: Skipped the deploy of abc on master"
 check "deploy (enforce): queue merge after the freeze start, no PR, skips" 0 false deploy "$bot" "$after" "" enforce
+check "deploy (enforce): not in the activity, pushed_at after the freeze start, skips" 0 false deploy "$bot" "" 8 enforce "$after"
+logged "deploy (enforce): pushed_at fallback" "::warning::The repository activity has no push of abc"
 check "deploy: unknown mode acts as log" 0 true deploy "$bot" "$after" 8 skip-it
 logged "deploy: unknown mode" "Unknown DEPLOY_GUARD_MODE"
-check "deploy (enforce): no push time deploys" 0 true deploy "$bot" "" 8 enforce
+check "deploy (enforce): no push time in the activity or pushed_at deploys" 0 true deploy "$bot" "" 8 enforce
 logged "deploy (enforce): no push time" "the push time of abc is unknown"
 
 state '{"frozen": true, "unblocked_prs": []}'
