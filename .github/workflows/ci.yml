@@ -162,8 +162,12 @@ jobs:
     name: required_status_checks
     runs-on: ubuntu-latest
     if: ${{ !cancelled() }}
-    # CI time plus the freeze wait.
+    # The freeze gate fails at minute MERGE_FREEZE_DEADLINE_MINUTES of the run.
     timeout-minutes: 60
+    permissions:
+      # The freeze gate reads the run start.
+      actions: read
+      contents: read
     needs: [build, lint, unit-tests, integration-tests, e2e]
     steps:
       - name: Verify every required job succeeded
@@ -209,7 +213,8 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           BASE_REF: ${{ github.event.merge_group.base_ref }}
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
-          WAIT_MINUTES: ${{ vars.MERGE_FREEZE_WAIT_MINUTES || '45' }}
+          # Keep this below the queue's status check timeout (30 minutes here).
+          DEADLINE_MINUTES: ${{ vars.MERGE_FREEZE_DEADLINE_MINUTES || '25' }}
           POLL_SECONDS: '15'
         run: |
           # The queue branch is gh-readonly-queue/<base>/pr-<number>-<sha>.
