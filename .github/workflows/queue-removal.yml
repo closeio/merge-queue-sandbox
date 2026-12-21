@@ -32,7 +32,9 @@ jobs:
           pr="$(jq -r .pull_request.number "$GITHUB_EVENT_PATH")"
           author="$(jq -r .pull_request.user.login "$GITHUB_EVENT_PATH")"
           url="$(jq -r .pull_request.html_url "$GITHUB_EVENT_PATH")"
-          if [[ "${reason,,}" == merged ]]; then
+          # The payload's reason is upper case: MERGE for a merge,
+          # CI_FAILURE for failed checks.
+          if [[ "$reason" == MERGE ]]; then
             echo "PR #$pr merged. No message." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
