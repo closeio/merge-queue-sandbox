@@ -19,15 +19,24 @@
 # starts during a long CI run still stops the merge.
 #
 # deploy mode runs before deploy on master pushes. It closes the window
-# between a group passing the gate and the queue merging it: when master is
-# frozen and the commit is not from an unblocked PR, it skips the deploy
-# (prints deploy=false to GITHUB_OUTPUT). The next master push after the
-# freeze deploys everything.
+# between a group passing the gate and the queue merging it. The rule:
+#   - Skip only a commit that github-merge-queue[bot] pushed after the freeze
+#     started (push time against the freeze's frozen_at), unless the commit is
+#     from an unblocked PR.
+#   - Deploy in every other case: a push by a person (a bypass merge, or a
+#     post-rollout migration's own merge), a commit that landed before the
+#     freeze, and a state that cannot be read (fail open).
+# DEPLOY_GUARD_MODE picks what a skip does:
+#   log (default)  print "would skip" with the reason, then deploy anyway.
+#   enforce        skip the deploy (deploy=false in GITHUB_OUTPUT) and print
+#                  the message that would go to Slack. Nothing is sent.
+# Every decision and its reason go to the run summary.
 #
 # Env (queue): QUEUE_PR_NUMBER, QUEUE_BASE_SHA (empty on a fake queue push:
 #   compare against master), HEAD_SHA, DEADLINE_MINUTES (55), POLL_SECONDS
 #   (30), GITHUB_RUN_ID.
-# Env (deploy): HEAD_SHA.
+# Env (deploy): HEAD_SHA, ACTOR (the pusher), PUSHED_AT (epoch seconds or
+#   ISO 8601), DEPLOY_GUARD_MODE (log).
 # Env (tests): GROUP_SIZE, RUN_STARTED_AT (ISO 8601), and COMMIT_PR skip the
 #   GitHub lookups.
 #
@@ -109,28 +118,65 @@ case "$mode" in
 
   deploy)
     sha="${HEAD_SHA:?}"
+    actor="${ACTOR:-}"
+    mode="${DEPLOY_GUARD_MODE:-log}"
+    if [[ "$mode" != log && "$mode" != enforce ]]; then
+      echo "::warning::Unknown DEPLOY_GUARD_MODE '$mode'. Using log."
+      mode=log
+    fi
+    # GitHub sends repository.pushed_at as epoch seconds. Tests can pass
+    # ISO 8601.
+    to_epoch() {
+      if [[ "$1" =~ ^[0-9]+$ ]]; then
+        echo "$1"
+      else
+        jq -rn --arg t "$1" '$t | sub("\\.[0-9]+"; "") | fromdateiso8601'
+      fi
+    }
+    to_iso() { jq -rn --argjson t "$1" '$t | todate'; }
+
+    decision=deploy
     if ! s="$(status)"; then
       # Fail open: an outage of the freeze tool must not stop every deploy.
-      echo "::warning::Could not read the freeze state. Deploying."
-      echo "deploy=true" >> "$output"
-      exit 0
-    fi
-    if [[ "$(jq -r .frozen <<< "$s")" != true ]]; then
-      echo "deploy=true" >> "$output"
-      exit 0
-    fi
-    if [[ -n "${COMMIT_PR+x}" ]]; then
-      pr="$COMMIT_PR"
+      reason="could not read the freeze state"
+    elif [[ "$(jq -r .frozen <<< "$s")" != true ]]; then
+      reason="$branch is not frozen"
+    elif [[ "$actor" != 'github-merge-queue[bot]' ]]; then
+      reason="$branch is frozen, but ${actor:-an unknown actor} pushed $sha, not the merge queue"
+    elif ! frozen_at="$(jq -r '.frozen_at // empty' <<< "$s")" || [[ -z "$frozen_at" ]] \
+        || ! frozen="$(to_epoch "$frozen_at" 2> /dev/null)"; then
+      reason="$branch is frozen, but the freeze start is unknown"
+    elif [[ -z "${PUSHED_AT:-}" ]] || ! pushed="$(to_epoch "$PUSHED_AT" 2> /dev/null)"; then
+      reason="$branch is frozen, but the push time of $sha is unknown"
+    elif (( pushed < frozen )); then
+      reason="the merge queue pushed $sha at $(to_iso "$pushed"), before the freeze started at $(to_iso "$frozen")"
     else
-      pr="$(gh api "repos/$repo/commits/$sha/pulls" --jq '.[0].number // empty')"
+      if [[ -n "${COMMIT_PR+x}" ]]; then
+        pr="$COMMIT_PR"
+      else
+        pr="$(gh api "repos/$repo/commits/$sha/pulls" --jq '.[0].number // empty' || true)"
+      fi
+      if [[ -n "$pr" ]] && is_unblocked "$s" "$pr"; then
+        reason="$sha is from unblocked PR #$pr"
+      else
+        decision=skip
+        reason="the merge queue pushed $sha at $(to_iso "$pushed"), after the freeze started at $(to_iso "$frozen")"
+      fi
     fi
-    if [[ -n "$pr" ]] && is_unblocked "$s" "$pr"; then
-      echo "$branch is frozen, but $sha is from unblocked PR #$pr. Deploying." \
-        | tee -a "$summary"
+
+    if [[ "$decision" == deploy ]]; then
+      echo "Deploy guard ($mode): deploy. Reason: $reason." | tee -a "$summary"
+      echo "deploy=true" >> "$output"
+    elif [[ "$mode" == log ]]; then
+      echo "::warning::Deploy guard (log): would skip the deploy. Reason: $reason. Deploying, because the guard only logs."
+      echo "Deploy guard (log): would skip. Reason: $reason. Deployed anyway." >> "$summary"
       echo "deploy=true" >> "$output"
     else
-      echo "::warning::$branch is frozen and $sha is not from an unblocked PR. Skipping deploy. The next push after the freeze deploys it."
-      echo "Skipped deploy: $branch is frozen." >> "$summary"
+      echo "::warning::Deploy guard (enforce): skip the deploy. Reason: $reason."
+      echo "Deploy guard (enforce): skip. Reason: $reason." >> "$summary"
+      run_url="${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs/${GITHUB_RUN_ID:-0}"
+      msg="Skipped the deploy of $sha on $branch: $reason. The next push after the freeze deploys it. $run_url"
+      echo "Would post to Slack: $msg" | tee -a "$summary"
       echo "deploy=false" >> "$output"
     fi
     ;;

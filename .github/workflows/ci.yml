@@ -229,5 +229,22 @@ jobs:
     concurrency:
       group: deploy
       cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
-      - run: echo "Would deploy master at ${{ github.sha }}." | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+      # A group can pass the freeze gate just before a freeze and merge just
+      # after it. See the deploy mode of scripts/freeze_gate.sh.
+      - name: Check the merge freeze
+        id: freeze
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          # Epoch seconds of this push.
+          PUSHED_AT: ${{ github.event.repository.pushed_at }}
+          DEPLOY_GUARD_MODE: ${{ vars.DEPLOY_GUARD_MODE || 'log' }}
+        run: scripts/freeze_gate.sh deploy master
+      - if: steps.freeze.outputs.deploy != 'false'
+        run: echo "Would deploy master at ${{ github.sha }}." | tee -a "$GITHUB_STEP_SUMMARY"
