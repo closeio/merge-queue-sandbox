@@ -15,7 +15,9 @@ on:
 
 concurrency:
   # Every master push gets its own group, so no master run cancels another.
-  group: build-${{ github.ref }}-${{ github.ref_name == 'master' && github.sha || '' }}
+  # The event is in the group too, so a manual run on master does not cancel
+  # the push run of the same commit and its deploy.
+  group: build-${{ github.event_name }}-${{ github.ref }}-${{ github.ref_name == 'master' && github.sha || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -45,6 +47,10 @@ jobs:
         run: |
           if [[ "$EVENT_NAME" == merge_group || "$REF_NAME" == gh-readonly-queue/* ]]; then
             run_kind=queue
+          elif [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            # On master, a manual run acts like a master run in every job
+            # except deploy, which runs only on push.
+            run_kind=manual
           elif [[ "$REF_NAME" == master ]]; then
             run_kind=master
           else
