@@ -41,7 +41,7 @@ scripts/open_prs.sh             # 12 clean, 3 pairs, 2 fails = 20 PRs
 - pair: two PRs of weight 6 in the same group. Each passes alone. Together
   they sum to 12 and `unit-tests` fails.
 - fail: adds `fail/<job>/...`. That job fails alone and in any group.
-- flaky (`--flaky N`, off by default): adds `flaky/integration-tests/...`.
+- flaky (`--flaky N`, off by default): adds `flaky/unit-tests/...`.
   Passes alone. In the queue it fails at its own place and passes inside a
   later entry's group.
 

@@ -6,7 +6,7 @@
 # entries ahead of the failed one finish. With the ALLGREEN grouping strategy,
 # all of those runs are thrown away. cancel_runs_on_top.sh cancels the runs
 # that exist when the job fails. This script catches the runs that start
-# later.
+# later. The cancel step runs only in the unit-tests job.
 #
 # The commits between the base branch and this commit are the queue commits of
 # the entries ahead of this one, one squash commit for each entry.
@@ -41,7 +41,10 @@ for sha in $parents; do
   if [[ -n "$bad" ]]; then
     echo "$(date -u +%T) Parent $sha has $bad. Cancel this run ($GITHUB_RUN_ID)." \
       | tee -a "$GITHUB_STEP_SUMMARY"
-    gh run cancel "$GITHUB_RUN_ID" -R "$repo"
+    if ! gh run cancel "$GITHUB_RUN_ID" -R "$repo"; then
+      echo "::warning::Cannot cancel this run. Let it go on."
+      exit 0
+    fi
     # Keep the next steps from starting before the cancel lands.
     sleep 60
     exit 1

@@ -9,7 +9,7 @@
 #           (6 <= 10), but the two together sum to 12 and fail unit-tests.
 #   fail    fail/<job>/<run>-<n>. Fails that one job (and
 #           required_status_checks) whatever it is merged with.
-#   flaky   flaky/integration-tests/<run>-<n>. Passes alone. In the queue it
+#   flaky   flaky/unit-tests/<run>-<n>. Passes alone. In the queue it
 #           fails at its own place and passes inside a later entry's group.
 #           Off by default.
 #
@@ -89,7 +89,7 @@ for (( i = 1; i <= fails; i++ )); do
 done
 
 for (( i = 1; i <= flaky; i++ )); do
-  open_pr "flaky-$i" "flaky/integration-tests/$run_id-$i" 1 \
+  open_pr "flaky-$i" "flaky/unit-tests/$run_id-$i" 1 \
     "[$run_id] flaky $i" \
     "passes alone. Fails at its own place in the queue, passes in a later group."
 done
