@@ -25,6 +25,11 @@ catch.
 `.github/workflows/push-probe.yml` runs on a push to a `gh-readonly-queue/`
 branch. It shows if GitHub sends that push event.
 
+`.github/workflows/queue-removal.yml` runs on `pull_request` with the activity
+type `dequeued`. It prints the message that would tell the PR's author that
+the queue removed the PR: the author, the PR link, the reason, and the failed
+run. Nothing is sent.
+
 ## Test PRs
 
 ```sh

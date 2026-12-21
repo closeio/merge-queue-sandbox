@@ -1,0 +1,56 @@
+# When the merge queue removes a PR, print the message that would tell the
+# PR's author: the author, the PR link, the removal reason, and the failed
+# run, if one exists. Nothing is sent.
+#
+# The author is the PR's author, not github.actor: the actor of a queue run is
+# the person who added the PR to the queue.
+name: Queue removal notice
+
+on:
+  pull_request:
+    types: [dequeued]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  notice:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Show the event fields
+        run: |
+          # Everything except the large objects, so the log shows where the
+          # reason is.
+          jq 'del(.pull_request, .repository, .organization, .sender, .enterprise)' \
+            "$GITHUB_EVENT_PATH"
+      - name: Print the message
+        run: |
+          reason="$(jq -r '.reason // "unknown"' "$GITHUB_EVENT_PATH")"
+          pr="$(jq -r .pull_request.number "$GITHUB_EVENT_PATH")"
+          author="$(jq -r .pull_request.user.login "$GITHUB_EVENT_PATH")"
+          url="$(jq -r .pull_request.html_url "$GITHUB_EVENT_PATH")"
+          if [[ "${reason,,}" == merged ]]; then
+            echo "PR #$pr merged. No message." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Each queue entry has its own branch,
+          # gh-readonly-queue/<base>/pr-<number>-<sha>. The newest run on such a
+          # branch is the one the queue judged. It can still be in progress,
+          # so look for a failed job, not a failed run.
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=merge_group&per_page=100" \
+            --jq "[.workflow_runs[] | select(.head_branch | test(\"/pr-$pr-[0-9a-f]+$\"))][0] | \"\(.id) \(.html_url)\"" \
+            || true)"
+          run_line=''
+          if [[ -n "$run" && "$run" != 'null null' ]]; then
+            read -r run_id run_url <<< "$run"
+            failed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")' || true)"
+            if [[ -n "$failed" ]]; then
+              run_line=" Failed run: $run_url (failed: $failed)."
+            fi
+          fi
+          echo "Would post: @$author, the merge queue removed $url. Reason: $reason.$run_line" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
