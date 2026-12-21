@@ -8,8 +8,13 @@
 #   - Frozen, and the group is one PR that the freeze unblocks: pass. Use
 #     "Move to top" (or "jump the queue") so the PR's group holds only itself.
 #   - Frozen otherwise: wait and poll. The group keeps its CI result and
-#     merges as soon as the freeze ends. After WAIT_MINUTES, fail, so the PR
+#     merges as soon as the freeze ends. At the deadline, fail, so the PR
 #     leaves the queue and frees its slot.
+# The deadline is the run start plus DEADLINE_MINUTES. The queue's status
+# check timeout counts from the start of the run too, and it keeps counting
+# while the gate holds. So keep DEADLINE_MINUTES below that timeout: then the
+# gate fails first, and the queue removes the PR with `failed_checks`, not
+# `checks_timed_out`.
 # It reads the freeze state after every other job has passed, so a freeze that
 # starts during a long CI run still stops the merge.
 #
@@ -20,9 +25,11 @@
 # freeze deploys everything.
 #
 # Env (queue): QUEUE_PR_NUMBER, QUEUE_BASE_SHA (empty on a fake queue push:
-#   compare against master), HEAD_SHA, WAIT_MINUTES (45), POLL_SECONDS (30).
+#   compare against master), HEAD_SHA, DEADLINE_MINUTES (55), POLL_SECONDS
+#   (30), GITHUB_RUN_ID.
 # Env (deploy): HEAD_SHA.
-# Env (tests): GROUP_SIZE and COMMIT_PR skip the GitHub lookups.
+# Env (tests): GROUP_SIZE, RUN_STARTED_AT (ISO 8601), and COMMIT_PR skip the
+#   GitHub lookups.
 #
 # Usage: scripts/freeze_gate.sh queue|deploy [branch]
 set -euo pipefail
@@ -43,7 +50,7 @@ is_unblocked() {  # <status json> <pr>
 case "$mode" in
   queue)
     pr="${QUEUE_PR_NUMBER:?}"
-    wait_minutes="${WAIT_MINUTES:-45}"
+    deadline_minutes="${DEADLINE_MINUTES:-55}"
     poll="${POLL_SECONDS:-30}"
     # The queue squashes, so each PR in a group is one commit on top of the
     # base. A group that holds only this PR has one commit.
@@ -55,7 +62,18 @@ case "$mode" in
     fi
     echo "Queue group for PR #$pr holds $group_size commit(s)."
 
-    deadline=$(( $(date +%s) + wait_minutes * 60 ))
+    if [[ -n "${RUN_STARTED_AT:-}" ]]; then
+      started_at="$RUN_STARTED_AT"
+    elif ! started_at="$(gh api "repos/$repo/actions/runs/${GITHUB_RUN_ID:?}" --jq .run_started_at)"; then
+      # The gate starts a few minutes into the run, so this deadline is late
+      # by that much.
+      echo "::warning::Could not read the run start. Counting the deadline from now."
+      started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    fi
+    started="$(jq -rn --arg t "$started_at" '$t | fromdateiso8601')"
+    deadline=$(( started + deadline_minutes * 60 ))
+    deadline_at="$(jq -rn --argjson t "$deadline" '$t | todate')"
+    echo "The run started at $started_at. The freeze deadline is $deadline_at."
     waited=0
     while :; do
       if ! s="$(status)"; then
@@ -73,7 +91,7 @@ case "$mode" in
         exit 0
       elif (( ! waited )); then
         note="$(jq -r '.note // ""' <<< "$s")"
-        msg="$branch is frozen${note:+ ($note)}. Holding this group until the freeze ends, for up to ${wait_minutes} minutes."
+        msg="$branch is frozen${note:+ ($note)}. Holding this group until the freeze ends, up to $deadline_at (minute $deadline_minutes of the run)."
         if is_unblocked "$s" "$pr"; then
           msg+=" PR #$pr is unblocked, but its group also holds the PRs ahead of it: use Move to top."
         fi
@@ -82,7 +100,7 @@ case "$mode" in
         waited=1
       fi
       if (( $(date +%s) >= deadline )); then
-        echo "::error::$branch is still frozen after ${wait_minutes} minutes. Failing, so the queue removes this PR. Add it again after the freeze."
+        echo "::error::$branch is still frozen at minute $deadline_minutes of the run. Failing, so the queue removes this PR. Add it again after the freeze."
         exit 1
       fi
       sleep "$poll"
