@@ -4,21 +4,29 @@
 #
 # The author is the PR's author, not github.actor: the actor of a queue run is
 # the person who added the PR to the queue.
+#
+# pull_request_target runs this file as it is on master, not the copy in the
+# PR's merge ref. So a fix here reaches every queued PR, and a PR cannot change
+# its own notice. It is safe on pull_request_target because it checks out no
+# PR code and runs nothing from the PR. It reads only the event payload and
+# the Actions API.
 name: Queue removal notice
 
 on:
-  pull_request:
+  pull_request_target:
     types: [dequeued]
 
 permissions:
+  # The failed run lookup.
   actions: read
-  contents: read
 
 jobs:
   notice:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      # Shows which copy of this file ran.
+      NOTICE_VERSION: '1'
     steps:
       - name: Show the event fields
         run: |
@@ -28,6 +36,8 @@ jobs:
             "$GITHUB_EVENT_PATH"
       - name: Print the message
         run: |
+          echo "Notice version $NOTICE_VERSION, from $GITHUB_REF at $GITHUB_SHA." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
           reason="$(jq -r '.reason // "unknown"' "$GITHUB_EVENT_PATH")"
           pr="$(jq -r .pull_request.number "$GITHUB_EVENT_PATH")"
           author="$(jq -r .pull_request.user.login "$GITHUB_EVENT_PATH")"
