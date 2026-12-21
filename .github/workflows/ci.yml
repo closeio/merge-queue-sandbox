@@ -226,6 +226,17 @@ jobs:
             exit 1
           fi
           echo "::warning::Actor check (warn mode, not enforced): $result. $detail"
+  # Not in the needs of required_status_checks, so the queue can merge an
+  # entry while this job still runs. It stands in for a report job outside
+  # the required set. Off unless the variable SLOW_JOB_SECONDS is set.
+  slow-report:
+    runs-on: ubuntu-latest
+    needs: [build]
+    if: vars.SLOW_JOB_SECONDS != ''
+    steps:
+      - run: sleep "$SECONDS_TO_SLEEP"
+        env:
+          SECONDS_TO_SLEEP: ${{ vars.SLOW_JOB_SECONDS }}
 
   # When a job fails, the jobs that need it are skipped, and GitHub counts a
   # skipped check as a pass. So this job needs every job and accepts only

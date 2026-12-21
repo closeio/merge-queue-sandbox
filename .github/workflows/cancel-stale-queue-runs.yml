@@ -1,7 +1,13 @@
 # GitHub does not cancel a queue run when the queue drops its entry. The queue
 # deletes the entry's branch instead, and builds again on a new branch. This
-# workflow cancels every unfinished run on a queue branch when the branch is
-# deleted. A merged entry's run is already done, so it is not touched.
+# workflow cancels the unfinished runs on a queue branch when the branch is
+# deleted.
+#
+# The queue also deletes the branch of an entry that merged, as soon as the
+# required checks pass. Jobs outside the required set can still be running
+# then. So the job skips a run whose commit is already in the base branch.
+#
+# GitHub runs a delete workflow only from the default branch.
 name: Cancel stale queue runs
 
 on:
@@ -9,9 +15,12 @@ on:
 
 permissions:
   actions: write
+  contents: read
 
 jobs:
   cancel:
+    # Merged PR branches are deleted too (delete_branch_on_merge). Only queue
+    # branches matter here.
     if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'gh-readonly-queue/')
     runs-on: ubuntu-latest
     env:
@@ -20,9 +29,28 @@ jobs:
     steps:
       - name: Cancel unfinished runs on the deleted queue branch
         run: |
-          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=merge_group&branch=$BRANCH" \
-            --jq '.workflow_runs[] | select(.status != "completed") | .id')
-          for id in $ids; do
-            echo "$(date -u +%T) $BRANCH was deleted. Cancel run $id." | tee -a "$GITHUB_STEP_SUMMARY"
-            gh run cancel "$id" -R "$GITHUB_REPOSITORY"
-          done
+          # The branch is gh-readonly-queue/<base>/pr-<number>-<sha>.
+          ref="${BRANCH#gh-readonly-queue/}"
+          base="${ref%/pr-*}"
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=merge_group&branch=$BRANCH" \
+            --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.head_sha)"')"
+          while read -r id sha; do
+            if [[ -z "$id" ]]; then
+              continue
+            fi
+            # identical or behind: the commit is in the base, so the entry
+            # merged.
+            if ! status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$sha" --jq .status)"; then
+              echo "::warning::Cannot compare $base with $sha. Leave run $id."
+              continue
+            fi
+            if [[ "$status" == identical || "$status" == behind ]]; then
+              echo "$(date -u +%T) $BRANCH was deleted, but $sha is in $base ($status). Leave run $id." \
+                | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            echo "$(date -u +%T) $BRANCH was deleted and $sha is not in $base ($status). Cancel run $id." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            # The run can finish between the list and the cancel.
+            gh run cancel "$id" -R "$GITHUB_REPOSITORY" || true
+          done <<< "$runs"
