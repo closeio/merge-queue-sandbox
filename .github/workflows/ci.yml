@@ -81,29 +81,16 @@ jobs:
           BASE_REF: ${{ github.event.merge_group.base_ref }}
         run: scripts/stop_if_parent_failed.sh "${BASE_REF#refs/heads/}"
       - run: scripts/fake_check.sh build 10
-      - name: Cancel the queue runs built on top of this commit
-        if: failure() && github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/cancel_runs_on_top.sh
 
   lint:
     name: lint
     runs-on: ubuntu-latest
     needs: [build]
-    permissions:
-      actions: write
-      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - run: scripts/fake_check.sh lint 20
-      - name: Cancel the queue runs built on top of this commit
-        if: failure() && github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/cancel_runs_on_top.sh
 
   unit-tests:
     name: unit-tests
@@ -117,6 +104,8 @@ jobs:
         with:
           fetch-depth: 2
       - run: scripts/fake_check.sh unit-tests 90
+      # Only in this job, the one long test job. A copy in every job would
+      # call the API many times at once when one change fails many jobs.
       - name: Cancel the queue runs built on top of this commit
         if: failure() && github.event_name == 'merge_group'
         env:
@@ -127,37 +116,21 @@ jobs:
     name: integration-tests
     runs-on: ubuntu-latest
     needs: [build]
-    permissions:
-      actions: write
-      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - run: scripts/fake_check.sh integration-tests 40
-      - name: Cancel the queue runs built on top of this commit
-        if: failure() && github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/cancel_runs_on_top.sh
 
   e2e:
     name: e2e
     runs-on: ubuntu-latest
     needs: [build]
-    permissions:
-      actions: write
-      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - run: scripts/fake_check.sh e2e 60
-      - name: Cancel the queue runs built on top of this commit
-        if: failure() && github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/cancel_runs_on_top.sh
 
   # Only members of one team can merge through the queue. The actor of a
   # merge_group run is the person who added the PR to the queue.

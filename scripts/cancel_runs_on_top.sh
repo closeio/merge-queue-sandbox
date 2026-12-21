@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run when a job fails in a merge_group run. Cancel every unfinished
+# Run when the unit-tests job fails in a merge_group run. Cancel every unfinished
 # merge_group run whose commit is built on top of this one. This run is not
 # cancelled, so the failed job keeps its failure status for the PR author.
 #
