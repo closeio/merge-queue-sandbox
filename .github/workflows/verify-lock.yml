@@ -1,0 +1,94 @@
+# The shape of a lockfile check whose `result` job is meant to become a
+# required check: `changes` decides if `verify` must run, and `result` turns
+# the two into one check. `verify` is fake: it sleeps and passes.
+#
+# A required check must report on every queue commit, so the workflow has the
+# merge_group trigger. If it did not, each queue entry would wait for the
+# queue timeout and be removed.
+name: Verify lock
+
+on:
+  pull_request:
+    # `edited` runs it again when the PR's base branch changes.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches:
+      - master
+    paths:
+      - ".github/workflows/**"
+      - ".github/actions/**"
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read # list the PR's files
+    outputs:
+      relevant: ${{ steps.check.outputs.relevant }}
+    steps:
+      - name: Check for workflow or action changes
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          # On a merge_group run, github.event.pull_request is empty, so
+          # relevant stays true and verify runs.
+          relevant=true
+          if [[ "$EVENT_NAME" == "pull_request" && "$CHANGED_FILES" -le 3000 ]]; then
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty)')
+            if ! grep -qE '^\.github/(workflows|actions)/' <<< "$files"; then
+              relevant=false
+            fi
+          fi
+          echo "relevant=$relevant (event: $EVENT_NAME)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify the lock (fake)
+        run: |
+          sleep 30
+          echo "Lock verified (fake)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The check to make required. GitHub counts a skipped job as passing, so this
+  # job fails unless `changes` succeeded and `verify` either succeeded or was
+  # skipped because the PR does not touch workflows or actions.
+  result:
+    name: verify-lock
+    needs: [changes, verify]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the verify result
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RELEVANT: ${{ needs.changes.outputs.relevant }}
+          VERIFY: ${{ needs.verify.result }}
+        run: |
+          echo "changes: $CHANGES, relevant: $RELEVANT, verify: $VERIFY"
+          if [[ "$CHANGES" != "success" ]]; then
+            echo "::error::could not tell whether this change touches workflows or actions. Run the workflow again."
+            exit 1
+          fi
+          if [[ "$VERIFY" == "success" || ( "$RELEVANT" == "false" && "$VERIFY" == "skipped" ) ]]; then
+            exit 0
+          fi
+          echo "::error::lock verification did not pass ($VERIFY)."
+          exit 1
