@@ -280,7 +280,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.sha }}
           ACTOR: ${{ github.actor }}
-          # Epoch seconds of this push.
+          # The last push to any branch, in epoch seconds. The guard reads the
+          # push time from the repository activity and uses this only when
+          # the activity has no entry for the commit.
           PUSHED_AT: ${{ github.event.repository.pushed_at }}
           DEPLOY_GUARD_MODE: ${{ vars.DEPLOY_GUARD_MODE || 'log' }}
         run: scripts/freeze_gate.sh deploy master

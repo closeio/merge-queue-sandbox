@@ -23,6 +23,11 @@
 #   - Skip only a commit that github-merge-queue[bot] pushed after the freeze
 #     started (push time against the freeze's frozen_at), unless the commit is
 #     from an unblocked PR.
+#   - The push time is the timestamp of the repository activity entry whose
+#     `after` is the commit. A queue merge is one entry of the type
+#     merge_queue_merge, also for a group of many PRs.
+#     repository.pushed_at is only a fallback: it is the last push to any
+#     branch, so a push to another branch can change it.
 #   - Deploy in every other case: a push by a person (a bypass merge, or a
 #     post-rollout migration's own merge), a commit that landed before the
 #     freeze, and a state that cannot be read (fail open).
@@ -35,10 +40,12 @@
 # Env (queue): QUEUE_PR_NUMBER, QUEUE_BASE_SHA (empty on a fake queue push:
 #   compare against master), HEAD_SHA, DEADLINE_MINUTES (55), POLL_SECONDS
 #   (30), GITHUB_RUN_ID.
-# Env (deploy): HEAD_SHA, ACTOR (the pusher), PUSHED_AT (epoch seconds or
-#   ISO 8601), DEPLOY_GUARD_MODE (log).
-# Env (tests): GROUP_SIZE, RUN_STARTED_AT (ISO 8601), and COMMIT_PR skip the
-#   GitHub lookups.
+# Env (deploy): HEAD_SHA, ACTOR (the pusher), PUSHED_AT (fallback, epoch
+#   seconds or ISO 8601), DEPLOY_GUARD_MODE (log), PUSH_TIME_RETRY_SECONDS
+#   (10).
+# Env (tests): GROUP_SIZE, RUN_STARTED_AT (ISO 8601), COMMIT_PR, and
+#   PUSH_TIME (ISO 8601, empty for "not in the activity") skip the GitHub
+#   lookups.
 #
 # Usage: scripts/freeze_gate.sh queue|deploy [branch]
 set -euo pipefail
@@ -134,6 +141,35 @@ case "$mode" in
       fi
     }
     to_iso() { jq -rn --argjson t "$1" '$t | todate'; }
+    # Set pushed to the push time of $sha in epoch seconds.
+    read_push_time() {
+      local t='' attempt
+      if [[ -n "${PUSH_TIME+x}" ]]; then
+        t="$PUSH_TIME"
+      else
+        # The entry can be missing for some seconds after the push.
+        for (( attempt = 1; attempt <= 5; attempt++ )); do
+          if t="$(gh api "repos/$repo/activity?ref=refs/heads/$branch&per_page=100" \
+              | jq -r --arg sha "$sha" 'first(.[] | select(.after == $sha) | .timestamp) // empty')" \
+              && [[ -n "$t" ]]; then
+            break
+          fi
+          t=''
+          if (( attempt < 5 )); then
+            sleep "${PUSH_TIME_RETRY_SECONDS:-10}"
+          fi
+        done
+      fi
+      if [[ -n "$t" ]] && pushed="$(to_epoch "$t" 2> /dev/null)"; then
+        echo "The repository activity has the push of $sha at $t (repository.pushed_at: ${PUSHED_AT:-none})."
+        return 0
+      fi
+      if [[ -n "${PUSHED_AT:-}" ]] && pushed="$(to_epoch "$PUSHED_AT" 2> /dev/null)"; then
+        echo "::warning::The repository activity has no push of $sha. Using repository.pushed_at ($(to_iso "$pushed")), the last push to any branch."
+        return 0
+      fi
+      return 1
+    }
 
     decision=deploy
     if ! s="$(status)"; then
@@ -146,7 +182,7 @@ case "$mode" in
     elif ! frozen_at="$(jq -r '.frozen_at // empty' <<< "$s")" || [[ -z "$frozen_at" ]] \
         || ! frozen="$(to_epoch "$frozen_at" 2> /dev/null)"; then
       reason="$branch is frozen, but the freeze start is unknown"
-    elif [[ -z "${PUSHED_AT:-}" ]] || ! pushed="$(to_epoch "$PUSHED_AT" 2> /dev/null)"; then
+    elif ! read_push_time; then
       reason="$branch is frozen, but the push time of $sha is unknown"
     elif (( pushed < frozen )); then
       reason="the merge queue pushed $sha at $(to_iso "$pushed"), before the freeze started at $(to_iso "$frozen")"
