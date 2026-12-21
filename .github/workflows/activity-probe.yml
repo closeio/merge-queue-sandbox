@@ -1,0 +1,20 @@
+name: Activity probe (temporary)
+on:
+  push:
+    branches: [benhuffine/deploy-guard-push-time]
+jobs:
+  metadata-only:
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh api "repos/$GITHUB_REPOSITORY/activity?ref=refs/heads/master&per_page=2" --jq '.[] | "\(.activity_type) \(.after) \(.timestamp)"'
+  contents-read:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh api "repos/$GITHUB_REPOSITORY/activity?ref=refs/heads/master&per_page=2" --jq '.[] | "\(.activity_type) \(.after) \(.timestamp)"'
