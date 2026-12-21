@@ -4,8 +4,6 @@
     "note": "deploy guard test: freeze after merge",
     "frozen_by": "benthuffine",
     "frozen_at": "2026-12-21T13:53:45Z",
-    "unblocked_prs": [
-      153
-    ]
+    "unblocked_prs": []
   }
 }
